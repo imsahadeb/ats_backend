@@ -1,7 +1,8 @@
 import { Injectable, Logger, OnModuleInit, HttpException, HttpStatus } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import { OAuthCredential, SentEmailLog, QueueJob } from './interfaces/mass-mailer.interfaces';
+import { OAuthCredential, AnyCredential, SentEmailLog, QueueJob } from './interfaces/mass-mailer.interfaces';
 import { CreateCredentialDto } from './dtos/create-credential.dto';
+import nodemailer from 'nodemailer';
 
 @Injectable()
 export class MassMailerService implements OnModuleInit {
@@ -38,6 +39,21 @@ export class MassMailerService implements OnModuleInit {
       `);
       await this.db.query(`
         CREATE INDEX IF NOT EXISTS idx_sent_emails_user_time ON sent_emails(user_id, sent_at);
+      `);
+
+      // 2.5 Create user_smtp_credentials table
+      await this.db.query(`
+        CREATE TABLE IF NOT EXISTS user_smtp_credentials (
+            user_id VARCHAR(255) PRIMARY KEY,
+            provider VARCHAR(50) DEFAULT 'smtp',
+            email VARCHAR(255) NOT NULL,
+            host VARCHAR(255) NOT NULL,
+            port INT NOT NULL,
+            username VARCHAR(255) NOT NULL,
+            password TEXT NOT NULL,
+            secure BOOLEAN DEFAULT true,
+            updated_at TIMESTAMP DEFAULT NOW()
+        );
       `);
 
       // 3. Create email_queue table
@@ -244,6 +260,23 @@ export class MassMailerService implements OnModuleInit {
     }
   }
 
+  async saveSmtpCredentials(dto: any) {
+    await this.db.query(
+      `INSERT INTO user_smtp_credentials (user_id, provider, email, host, port, username, password, secure, updated_at)
+       VALUES ($1, 'smtp', $2, $3, $4, $5, $6, $7, NOW())
+       ON CONFLICT (user_id) 
+       DO UPDATE SET 
+          email = EXCLUDED.email,
+          host = EXCLUDED.host,
+          port = EXCLUDED.port,
+          username = EXCLUDED.username,
+          password = EXCLUDED.password,
+          secure = EXCLUDED.secure,
+          updated_at = NOW()`,
+      [dto.email, dto.email, dto.host, dto.port, dto.username, dto.password, dto.secure]
+    );
+  }
+
   // ------------------ DYNAMIC TOKEN REFRESH ------------------
 
   async refreshUserToken(credential: OAuthCredential): Promise<string> {
@@ -315,18 +348,49 @@ export class MassMailerService implements OnModuleInit {
   // ------------------ DIRECT MAIL DISPATCH ------------------
 
   async sendEmailDirect(
-    credential: OAuthCredential,
+    credential: AnyCredential,
     toEmail: string,
     subject: string,
     htmlContent: string
   ): Promise<string> {
-    const accessToken = await this.refreshUserToken(credential);
-
-    if (credential.provider === 'google') {
-      return this.sendGmail(accessToken, credential.email, toEmail, subject, htmlContent);
-    } else {
-      return this.sendMicrosoftOutlook(accessToken, credential.email, toEmail, subject, htmlContent);
+    if (credential.provider === 'smtp') {
+      return this.sendSmtpEmail(credential as any, toEmail, subject, htmlContent);
     }
+
+    const oauthCred = credential as OAuthCredential;
+    const accessToken = await this.refreshUserToken(oauthCred);
+
+    if (oauthCred.provider === 'google') {
+      return this.sendGmail(accessToken, oauthCred.email, toEmail, subject, htmlContent);
+    } else {
+      return this.sendMicrosoftOutlook(accessToken, oauthCred.email, toEmail, subject, htmlContent);
+    }
+  }
+
+  private async sendSmtpEmail(
+    cred: any, // SmtpCredential
+    toEmail: string,
+    subject: string,
+    htmlContent: string
+  ): Promise<string> {
+    const transporter = nodemailer.createTransport({
+      host: cred.host,
+      port: cred.port,
+      secure: cred.secure,
+      auth: {
+        user: cred.username,
+        pass: cred.password,
+      },
+    });
+
+    const info = await transporter.sendMail({
+      from: `"${cred.email}" <${cred.email}>`,
+      to: toEmail,
+      subject: subject,
+      html: htmlContent,
+    });
+
+    return info.messageId || 'smtp-sent';
   }
 
   private async sendGmail(

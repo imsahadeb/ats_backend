@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, Res, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Res, HttpCode, HttpStatus, HttpException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { Response } from 'express';
 import { MassMailerService } from './mass-mailer.service';
@@ -34,10 +34,10 @@ export class MassMailerController {
       const email = await this.mailerService.handleGoogleCallback(code);
       // Redirect back to Next.js frontend (port 3000 in dev) with success metadata
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      return res.redirect(`${frontendUrl}/?auth_success=true&email=${email}&user_id=${email}&provider=google`);
+      return res.redirect(`${frontendUrl}/en/mass-mail-test?auth_success=true&email=${email}&user_id=${email}&provider=google`);
     } catch (err) {
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      return res.redirect(`${frontendUrl}/?auth_error=${encodeURIComponent(err.message)}`);
+      return res.redirect(`${frontendUrl}/en/mass-mail-test?auth_error=${encodeURIComponent(err.message)}`);
     }
   }
 
@@ -62,10 +62,10 @@ export class MassMailerController {
       const email = await this.mailerService.handleMicrosoftCallback(code);
       // Redirect back to Next.js frontend (port 3000 in dev) with success metadata
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      return res.redirect(`${frontendUrl}/?auth_success=true&email=${email}&user_id=${email}&provider=microsoft`);
+      return res.redirect(`${frontendUrl}/en/mass-mail-test?auth_success=true&email=${email}&user_id=${email}&provider=microsoft`);
     } catch (err) {
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      return res.redirect(`${frontendUrl}/?auth_error=${encodeURIComponent(err.message)}`);
+      return res.redirect(`${frontendUrl}/en/mass-mail-test?auth_error=${encodeURIComponent(err.message)}`);
     }
   }
 
@@ -81,6 +81,28 @@ export class MassMailerController {
   async saveCredentials(@Body() dto: CreateCredentialDto) {
     await this.mailerService.saveOrUpdateCredentials(dto);
     return { status: 'success', message: 'Credentials saved successfully' };
+  }
+
+  @Post('api/v1/auth/smtp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Save Custom SMTP Credentials',
+    description: 'Saves host, port, username, and password for a custom SMTP email integration.',
+  })
+  @ApiResponse({ status: 200, description: 'SMTP Config saved successfully.' })
+  async saveSmtpConfig(@Body() body: any) {
+    if (!body.email || !body.host || !body.port || !body.username || !body.password) {
+      throw new HttpException('Missing required SMTP configuration fields.', HttpStatus.BAD_REQUEST);
+    }
+    await this.mailerService.saveSmtpCredentials({
+      email: body.email,
+      host: body.host,
+      port: Number(body.port),
+      username: body.username,
+      password: body.password,
+      secure: body.secure !== undefined ? Boolean(body.secure) : true
+    });
+    return { status: 'success', message: 'SMTP credentials saved successfully', provider: 'smtp', email: body.email };
   }
 
   // ------------------ EMAIL DISPATCH & QUEUING ------------------

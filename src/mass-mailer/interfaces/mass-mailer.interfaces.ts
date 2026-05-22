@@ -7,6 +7,19 @@ export interface OAuthCredential {
   expiresAt: number; // Unix timestamp in seconds
 }
 
+export interface SmtpCredential {
+  userId: string;
+  provider: 'smtp';
+  email: string;
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  secure: boolean;
+}
+
+export type AnyCredential = OAuthCredential | SmtpCredential;
+
 export interface SentEmailLog {
   id?: string;
   userId: string;

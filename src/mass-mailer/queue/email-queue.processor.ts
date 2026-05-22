@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { MassMailerService } from '../mass-mailer.service';
-import { OAuthCredential } from '../interfaces/mass-mailer.interfaces';
+import { AnyCredential } from '../interfaces/mass-mailer.interfaces';
 
 @Injectable()
 export class EmailQueueProcessor implements OnModuleInit, OnModuleDestroy {
@@ -60,26 +60,52 @@ export class EmailQueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async processSenderEmails(senderId: string) {
     try {
       // 1. Get sender credentials
-      const credRes = await this.db.query(
+      let cred: AnyCredential | null = null;
+
+      // Check OAuth credentials first
+      const oauthRes = await this.db.query(
         `SELECT user_id, provider, email, access_token, refresh_token, expires_at 
          FROM user_oauth_credentials 
          WHERE user_id = $1 LIMIT 1`,
         [senderId]
       );
 
-      if (credRes.rows.length === 0) {
+      if (oauthRes.rows.length > 0) {
+        cred = {
+          userId: oauthRes.rows[0].user_id,
+          provider: oauthRes.rows[0].provider,
+          email: oauthRes.rows[0].email,
+          accessToken: oauthRes.rows[0].access_token,
+          refreshToken: oauthRes.rows[0].refresh_token,
+          expiresAt: parseFloat(oauthRes.rows[0].expires_at),
+        };
+      } else {
+        // Fallback to SMTP credentials
+        const smtpRes = await this.db.query(
+          `SELECT user_id, provider, email, host, port, username, password, secure
+           FROM user_smtp_credentials 
+           WHERE user_id = $1 LIMIT 1`,
+          [senderId]
+        );
+
+        if (smtpRes.rows.length > 0) {
+          cred = {
+            userId: smtpRes.rows[0].user_id,
+            provider: 'smtp',
+            email: smtpRes.rows[0].email,
+            host: smtpRes.rows[0].host,
+            port: smtpRes.rows[0].port,
+            username: smtpRes.rows[0].username,
+            password: smtpRes.rows[0].password,
+            secure: smtpRes.rows[0].secure,
+          };
+        }
+      }
+
+      if (!cred) {
         this.logger.warn(`Email jobs pending for '${senderId}', but credentials do not exist. Skipping.`);
         return;
       }
-
-      const cred: OAuthCredential = {
-        userId: credRes.rows[0].user_id,
-        provider: credRes.rows[0].provider,
-        email: credRes.rows[0].email,
-        accessToken: credRes.rows[0].access_token,
-        refreshToken: credRes.rows[0].refresh_token,
-        expiresAt: parseFloat(credRes.rows[0].expires_at),
-      };
 
       // 2. Fetch Daily Quota Sent counts (24 hours)
       const dailyCountRes = await this.db.query(

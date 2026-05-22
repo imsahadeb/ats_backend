@@ -2,6 +2,15 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
+// Load .env file programmatically using Node's native built-in API (since Node.js v20.12+)
+try {
+  if (typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile();
+  }
+} catch (error) {
+  // Ignore error if file doesn't exist (e.g. in production/Docker where env vars are already set)
+}
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 

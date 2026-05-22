@@ -7,6 +7,7 @@ import { CandidatesModule } from './candidates/candidates.module';
 import { SourcingModule } from './sourcing/sourcing.module';
 import { JobsModule } from './jobs/jobs.module';
 import { MassMailerModule } from './mass-mailer/mass-mailer.module';
+import { ContactsModule } from './modules/contacts/contacts.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { MassMailerModule } from './mass-mailer/mass-mailer.module';
     SourcingModule,
     JobsModule,
     MassMailerModule,
+    ContactsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
